@@ -1,0 +1,27 @@
+Bayside Expressway: original REVORA roadway, environment, signs and traffic routes.
+
+Traffic: user-provided traffic-pack.zip, Audi A4, Cadillac Escalade,
+Dodge Challenger SRT8, Alfa Romeo 159, Toyota Camry, RAV4, Volvo V70. Pack credits: Model - Driver SF;
+conversion - Opperslang. Meshes, LODs and textures adapted for REVORA.
+
+BMW M5 G90 2024 Extremor v1.0, author: extremor. User-provided bmw_m5_2024_extremor.7z.
+Adapted KN5 geometry, materials, vehicle parameters and audio excerpts for REVORA.
+Instrument faces and live displays: REVORA, with an in-game render of the Extremor M5.
+
+A basic man character by Shela_girl (https://sketchfab.com/Shela_girl)
+https://sketchfab.com/3d-models/a-basic-man-character-91e910b5a9f64b70ba5d9175105b7b7f
+Sketchfab Standard License: https://sketchfab.com/licenses
+REVORA adaptation: seated pose, in-car animation and URP materials.
+
+Exo 2, Copyright 2013 The Exo 2 Project Authors. SIL Open Font License 1.1.
+https://github.com/googlefonts/Exo-2.0 — see Exo2-OFL.txt
+
+Foley and ambience from Freesound, edited and mixed for REVORA:
+https://freesound.org/s/71738/ https://freesound.org/s/750874/ https://freesound.org/s/151624/
+https://freesound.org/s/592388/ https://freesound.org/s/637162/ https://freesound.org/s/461678/
+https://freesound.org/s/156149/ https://freesound.org/s/591079/ https://freesound.org/s/534853/
+All Freesound clips above: CC0 https://creativecommons.org/publicdomain/zero/1.0/
+Additional CC0 tyre, body, transmission and barrier recordings, edited for REVORA:
+https://freesound.org/s/71736/ https://freesound.org/s/71737/ https://freesound.org/s/71739/
+https://freesound.org/s/329516/ https://freesound.org/s/798843/ https://freesound.org/s/452609/
+https://freesound.org/s/494823/ https://freesound.org/s/584892/
