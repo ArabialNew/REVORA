@@ -1,0 +1,592 @@
+{
+  "materials": [
+    {
+      "name": "f06d_pink",
+      "color": [
+        0.0464422,
+        0.0464422,
+        0.0464422,
+        1.0
+      ],
+      "metal": 1,
+      "rough": 0.1784327914193734,
+      "texture": -1,
+      "normal": -1,
+      "transparent": false
+    },
+    {
+      "name": "f06d_body",
+      "color": [
+        0.13558157557178444,
+        0.13558157557178444,
+        0.13558157557178444,
+        1.0
+      ],
+      "metal": 0.0,
+      "rough": 1,
+      "texture": -1,
+      "normal": -1,
+      "transparent": false
+    },
+    {
+      "name": "f06d_plastik",
+      "color": [
+        1,
+        1,
+        1,
+        1
+      ],
+      "metal": 0.0,
+      "rough": 0.8211145618000169,
+      "texture": 0,
+      "normal": -1,
+      "transparent": false
+    },
+    {
+      "name": "f06d_01",
+      "color": [
+        1,
+        1,
+        1,
+        1
+      ],
+      "metal": 0.39444885408459573,
+      "rough": 0.044195594292049445,
+      "texture": 1,
+      "normal": -1,
+      "transparent": false
+    },
+    {
+      "name": "f06d_chrome",
+      "color": [
+        0.0132856,
+        0.0132856,
+        0.0132856,
+        1.0
+      ],
+      "metal": 1,
+      "rough": 0.0,
+      "texture": -1,
+      "normal": -1,
+      "transparent": false
+    },
+    {
+      "name": "f06d_carpet",
+      "color": [
+        1,
+        1,
+        1,
+        1
+      ],
+      "metal": 0.0,
+      "rough": 0.8211145618000169,
+      "texture": 2,
+      "normal": -1,
+      "transparent": false
+    },
+    {
+      "name": "f06d_gauge_knopka",
+      "color": [
+        1,
+        1,
+        1,
+        1
+      ],
+      "metal": 0.0,
+      "rough": 0.8211145618000169,
+      "texture": 3,
+      "normal": -1,
+      "transparent": true
+    },
+    {
+      "name": "f06d_peredfari",
+      "color": [
+        0.010789456172151098,
+        0.010789456172151098,
+        0.010789456172151098,
+        0.7910587546880529
+      ],
+      "metal": 1,
+      "rough": 0.0,
+      "texture": -1,
+      "normal": -1,
+      "transparent": true
+    },
+    {
+      "name": "f06d_pink.001",
+      "color": [
+        0.5631689999999998,
+        0.0,
+        0.003772150000000029,
+        1.0
+      ],
+      "metal": 0.47377083420528715,
+      "rough": 0.0,
+      "texture": -1,
+      "normal": -1,
+      "transparent": false
+    },
+    {
+      "name": "f06d_DXO.002",
+      "color": [
+        1,
+        1,
+        1,
+        1
+      ],
+      "metal": 0.0,
+      "rough": 0.0,
+      "texture": 4,
+      "normal": -1,
+      "transparent": false
+    },
+    {
+      "name": "f06d_signal_L_T.002",
+      "color": [
+        1,
+        1,
+        1,
+        1
+      ],
+      "metal": 0.0,
+      "rough": 0.8211145618000169,
+      "texture": 5,
+      "normal": -1,
+      "transparent": false
+    },
+    {
+      "name": "f06d_signal_L",
+      "color": [
+        0.8,
+        0.8,
+        0.8,
+        1.0
+      ],
+      "metal": 0.0,
+      "rough": 0.7470177871865296,
+      "texture": -1,
+      "normal": -1,
+      "transparent": false
+    },
+    {
+      "name": "f06d_signal_L_T.001",
+      "color": [
+        1,
+        1,
+        1,
+        1
+      ],
+      "metal": 0.0,
+      "rough": 0.8211145618000169,
+      "texture": 5,
+      "normal": -1,
+      "transparent": false
+    },
+    {
+      "name": "mirror",
+      "color": [
+        0.588,
+        0.588,
+        0.588,
+        1.0
+      ],
+      "metal": 1,
+      "rough": 0.0,
+      "texture": -1,
+      "normal": -1,
+      "transparent": false
+    },
+    {
+      "name": "chassi",
+      "color": [
+        0.8,
+        0.8,
+        0.8,
+        1.0
+      ],
+      "metal": 0.0,
+      "rough": 0.8211145618000169,
+      "texture": -1,
+      "normal": -1,
+      "transparent": false
+    },
+    {
+      "name": "quati_glass.002",
+      "color": [
+        0.0345361,
+        0.0345361,
+        0.0345361,
+        0.8032621362450824
+      ],
+      "metal": 1,
+      "rough": 0.0,
+      "texture": -1,
+      "normal": -1,
+      "transparent": true
+    },
+    {
+      "name": "quati_glass",
+      "color": [
+        0.0143486,
+        0.0143486,
+        0.0143486,
+        0.9069908794798327
+      ],
+      "metal": 1,
+      "rough": 0.0,
+      "texture": -1,
+      "normal": -1,
+      "transparent": true
+    },
+    {
+      "name": "f06d_signal_L.001",
+      "color": [
+        0.0754894,
+        0.0754894,
+        0.0754894,
+        1.0
+      ],
+      "metal": 0.7239401561243909,
+      "rough": 0.0,
+      "texture": -1,
+      "normal": -1,
+      "transparent": false
+    },
+    {
+      "name": "indic",
+      "color": [
+        0.8,
+        0.8,
+        0.8,
+        1.0
+      ],
+      "metal": 0.0,
+      "rough": 0.8211145618000169,
+      "texture": -1,
+      "normal": -1,
+      "transparent": false
+    },
+    {
+      "name": "f06d_gauge_knopka.002",
+      "color": [
+        0.156635,
+        0.156635,
+        0.156635,
+        1.0
+      ],
+      "metal": 0.0,
+      "rough": 0.9504676638699526,
+      "texture": -1,
+      "normal": -1,
+      "transparent": false
+    },
+    {
+      "name": "material",
+      "color": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "metal": 0.7605503007954793,
+      "rough": 1,
+      "texture": -1,
+      "normal": -1,
+      "transparent": false
+    },
+    {
+      "name": "f06d_screen",
+      "color": [
+        0.0210597,
+        0.0210597,
+        0.0210597,
+        1.0
+      ],
+      "metal": 0.0,
+      "rough": 0.9936028150434503,
+      "texture": -1,
+      "normal": -1,
+      "transparent": false
+    },
+    {
+      "name": "f06d_gauge",
+      "color": [
+        1,
+        1,
+        1,
+        1
+      ],
+      "metal": 0.0,
+      "rough": 0.233348008426006,
+      "texture": 6,
+      "normal": -1,
+      "transparent": false
+    },
+    {
+      "name": "f06d_pink.002",
+      "color": [
+        0.0180757,
+        0.0180757,
+        0.0180757,
+        1.0
+      ],
+      "metal": 0.8825841163657738,
+      "rough": 0.300466606989668,
+      "texture": -1,
+      "normal": -1,
+      "transparent": false
+    },
+    {
+      "name": "f06d_foglight",
+      "color": [
+        1,
+        1,
+        1,
+        1
+      ],
+      "metal": 0.7178384653458763,
+      "rough": 0.0,
+      "texture": 7,
+      "normal": -1,
+      "transparent": false
+    },
+    {
+      "name": "f06d_zadhod",
+      "color": [
+        1,
+        1,
+        1,
+        1
+      ],
+      "metal": 0.0,
+      "rough": 0.7470177871865296,
+      "texture": 8,
+      "normal": 9,
+      "transparent": false
+    },
+    {
+      "name": "f06d_chrome.001",
+      "color": [
+        0.0326831,
+        0.0326831,
+        0.0326831,
+        1.0
+      ],
+      "metal": 0.0,
+      "rough": 0.9914091999355307,
+      "texture": -1,
+      "normal": -1,
+      "transparent": false
+    },
+    {
+      "name": "f06d_DXO",
+      "color": [
+        0.8,
+        0.8,
+        0.8,
+        1.0
+      ],
+      "metal": 0.5958046497755817,
+      "rough": 0.39199196866738883,
+      "texture": -1,
+      "normal": -1,
+      "transparent": false
+    },
+    {
+      "name": "f06d_dalniy",
+      "color": [
+        0.8,
+        0.8,
+        0.8,
+        1.0
+      ],
+      "metal": 0.0,
+      "rough": 0.0,
+      "texture": -1,
+      "normal": -1,
+      "transparent": false
+    },
+    {
+      "name": "carbonfiber",
+      "color": [
+        0.00272709,
+        0.00272709,
+        0.00272709,
+        1.0
+      ],
+      "metal": 0.0,
+      "rough": 0.999390204137924,
+      "texture": -1,
+      "normal": -1,
+      "transparent": false
+    },
+    {
+      "name": "material_30",
+      "color": [
+        0.0374787,
+        0.0374787,
+        0.0374787,
+        1.0
+      ],
+      "metal": 0.0,
+      "rough": 0.9881481944257847,
+      "texture": -1,
+      "normal": -1,
+      "transparent": false
+    },
+    {
+      "name": "etk_gauges",
+      "color": [
+        0.8001329999999999,
+        0.01645069999999999,
+        0.0,
+        1.0
+      ],
+      "metal": 0.30292349240687483,
+      "rough": 0.0,
+      "texture": -1,
+      "normal": -1,
+      "transparent": false
+    },
+    {
+      "name": "Scene_-_Root.002",
+      "color": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "metal": 0.7727536823525087,
+      "rough": 1,
+      "texture": -1,
+      "normal": -1,
+      "transparent": false
+    },
+    {
+      "name": "ARm4_custom_flanje_wheel",
+      "color": [
+        0.5539936448877413,
+        0.5539936448877413,
+        0.5539936448877413,
+        1.0
+      ],
+      "metal": 0.7788553731310235,
+      "rough": 0.12351757441274092,
+      "texture": -1,
+      "normal": -1,
+      "transparent": false
+    },
+    {
+      "name": "ARm4_main_2",
+      "color": [
+        0.749751719708219,
+        0.749751719708219,
+        0.749751719708219,
+        1.0
+      ],
+      "metal": 1,
+      "rough": 0.0,
+      "texture": -1,
+      "normal": -1,
+      "transparent": false
+    },
+    {
+      "name": "ARm4_common_black",
+      "color": [
+        0.00901791,
+        0.00901791,
+        0.00901791,
+        1.0
+      ],
+      "metal": 0.0,
+      "rough": 0.9979835340225025,
+      "texture": -1,
+      "normal": -1,
+      "transparent": false
+    },
+    {
+      "name": "ARm4_runninglight_alt_colorable",
+      "color": [
+        0.12645,
+        0.0,
+        0.800001,
+        1.0
+      ],
+      "metal": 0.0,
+      "rough": 0.9810731732998024,
+      "texture": -1,
+      "normal": -1,
+      "transparent": false
+    },
+    {
+      "name": "ARm4_common_chrome",
+      "color": [
+        0.086221,
+        0.086221,
+        0.086221,
+        1.0
+      ],
+      "metal": 1,
+      "rough": 0.0,
+      "texture": -1,
+      "normal": -1,
+      "transparent": false
+    },
+    {
+      "name": "amdb11_brake.002",
+      "color": [
+        0.0210597,
+        0.0210597,
+        0.0210597,
+        1.0
+      ],
+      "metal": 0.9680077872649799,
+      "rough": 0.5506359289087717,
+      "texture": -1,
+      "normal": -1,
+      "transparent": false
+    },
+    {
+      "name": "amdb11_misc_chrome.002",
+      "color": [
+        0.0486285,
+        0.0486285,
+        0.0486285,
+        1.0
+      ],
+      "metal": 0.0,
+      "rough": 0.9846223180802502,
+      "texture": -1,
+      "normal": -1,
+      "transparent": false
+    },
+    {
+      "name": "amdb11_misc.002",
+      "color": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "metal": 0.0,
+      "rough": 1,
+      "texture": -1,
+      "normal": -1,
+      "transparent": false
+    },
+    {
+      "name": "amdb11_caliper.002",
+      "color": [
+        0.0340727,
+        0.0340727,
+        0.0340727,
+        1.0
+      ],
+      "metal": 0.388347163306081,
+      "rough": 0.19673786375491764,
+      "texture": -1,
+      "normal": -1,
+      "transparent": false
+    }
+  ]
+}
