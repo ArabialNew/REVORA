@@ -19,7 +19,6 @@ using System.Windows.Shell;
 using System.Windows.Threading;
 
 sealed class Launcher : Window {
-    Release latest;
     readonly Canvas layout;
     readonly Profile profile=new Profile();
     readonly Button[] nav=new Button[5];
@@ -27,6 +26,7 @@ sealed class Launcher : Window {
     readonly TextBlock status,detail,speed,feedback;
     readonly TextBox nameInput;
     readonly DispatcherTimer timer=new DispatcherTimer{Interval=TimeSpan.FromSeconds(1)};
+    readonly DispatcherTimer updates=new DispatcherTimer{Interval=TimeSpan.FromMinutes(5)};
     readonly Stopwatch session=new Stopwatch();
     readonly Button[] modes=new Button[4],avatars=new Button[4];
     readonly BitmapImage[] portraits=new BitmapImage[4];
@@ -35,13 +35,19 @@ sealed class Launcher : Window {
     enum Page { Home,Profile,News,Downloads,Settings }
     Page active=(Page)(-1);
     CancellationTokenSource operation;
+    CancellationTokenSource launcherTransfer;
+    Release launcherRelease;
+    string deferredHash;
+    bool launcherReady,restarting;
+    int launcherPercent;
     int draftAvatar;
-    bool writing,unpacking,updateAvailable,checking,confirming,editing,prepared,restricted,closePending;
+    bool writing,unpacking,checking,confirming,editing,prepared,restricted,closePending;
     bool Motion {get{return profile.Motion && SystemParameters.ClientAreaAnimation;}}
     bool PointerMotion {get{return Motion && !(InputManager.Current.MostRecentInputDevice is KeyboardDevice);}}
     bool Busy {get{return operation!=null;}}
 
-    [STAThread] static void Main(){
+    [STAThread] static void Main(string[] args){
+        LauncherUpdate.FinishRestart(args);
         bool first;
         using(var reopen=new EventWaitHandle(false,EventResetMode.AutoReset,@"Local\REVORA.Launcher.Show"))
         using(var mutex=new Mutex(true,@"Local\REVORA.Launcher",out first)){
@@ -155,6 +161,7 @@ sealed class Launcher : Window {
         Bind("Manage",()=>ShowPage(Page.Settings));
         Bind("User",()=>ShowPage(Page.Profile));
         Bind("Transfer",()=>ShowPage(Page.Downloads));
+        Bind("RestartLauncher",UpdateLauncher);
         Bind("HomeTransfer",()=>ShowPage(Page.Downloads));
         Bind("Footer",()=>ShowPage(Page.News));
         Bind("Back",()=>ShowPage(Page.Home));
@@ -169,12 +176,14 @@ sealed class Launcher : Window {
         Bind("CopyPath",delegate{Clipboard.SetText(GameStore.Game);Notice("Путь к игре скопирован");});
         Bind("Release",()=>Process.Start(Release.Page+"latest"));
         Bind("ReleaseAccess",()=>Process.Start(Release.Page+"latest"));
-        Bind("RefreshNews",async delegate{await RefreshRelease(CancellationToken.None,true);});
+        Bind("RefreshNews",async delegate{await UpdateGame(UpdateAction.News);});
         Bind("Project",()=>Process.Start("https://github.com/ArabialNew/REVORA"));
-        Bind("Check",async delegate{await UpdateGame(!GameStore.Installed || updateAvailable,false);});
+        Bind("Check",async delegate{
+            await UpdateGame(!GameStore.Installed || GameStore.UpdateRequired?UpdateAction.Install:UpdateAction.Check);
+        });
         Bind("Repair",()=>ConfirmRepair(true));
         Bind("KeepFiles",()=>ConfirmRepair(false));
-        Bind("ConfirmRepair",async delegate{ConfirmRepair(false);await UpdateGame(true,true);});
+        Bind("ConfirmRepair",async delegate{ConfirmRepair(false);await UpdateGame(UpdateAction.Reinstall);});
         Bind("Cancel",delegate{
             if(operation!=null && !writing){
                 operation.Cancel();Btn("Cancel").IsEnabled=false;SetStatus("Отмена…","Завершаем текущую операцию.","Ice");
@@ -211,14 +220,20 @@ sealed class Launcher : Window {
             if(e.LeftButton==MouseButtonState.Pressed)DragMove();
         };
         timer.Tick+=delegate{if(IsVisible)UpdateTime();};
+        updates.Tick+=delegate{
+            if(IsVisible && !confirming && !GameStore.UpdateRequired)
+                CheckUpdates();
+        };
         PreviewKeyDown+=Navigate;
         SystemParameters.StaticPropertyChanged+=SystemChanged;
         Closed+=delegate{
             SystemParameters.StaticPropertyChanged-=SystemChanged;
-            notice.Stop();timer.Stop();
+            notice.Stop();timer.Stop();updates.Stop();
         };
         Closing+=delegate(object sender,System.ComponentModel.CancelEventArgs e){
             if(session.IsRunning){e.Cancel=true;Hide();return;}
+            if(restarting){e.Cancel=true;return;}
+            if(launcherTransfer!=null){e.Cancel=true;closePending=true;launcherTransfer.Cancel();return;}
             if(writing){e.Cancel=true;SetStatus("Завершаем установку…","Не закрывайте лаунчер, пока он заменяет файлы игры.","Ice");return;}
             if(Busy){
                 // Let the worker release and delete download.part before the app exits.
@@ -235,11 +250,8 @@ sealed class Launcher : Window {
             try{
                 if(File.Exists(GameStore.CachedNews))DisplayNews(File.ReadAllText(GameStore.CachedNews),cached:true);
             }catch(IOException){}catch(UnauthorizedAccessException){}
-            if(GameStore.Installed)await UpdateGame(false,false);
-            else{
-                SetStatus("Можно установить","Игра уже в лаунчере. Для установки интернет не нужен.","Ice");
-                await RefreshRelease(CancellationToken.None,false);
-            }
+            updates.Start();
+            await UpdateGame(UpdateAction.Check);
         };
     }
     void SystemChanged(object sender,System.ComponentModel.PropertyChangedEventArgs e){
@@ -402,8 +414,8 @@ sealed class Launcher : Window {
     }
     void SetScenery(bool animate){
         Animate(Get<Image>("Sunset"),OpacityProperty,profile.Sunset?1:0,animate?240:0);
-        Text("SceneName").Text=profile.Sunset?"Bayside Sunset":"Bayside Night";
-        Btn("Scenery").ToolTip=profile.Sunset?"Сменить фон на Bayside Night":"Сменить фон на Bayside Sunset";
+        Text("SceneName").Text=profile.Sunset?"Sunset":"Night";
+        Btn("Scenery").ToolTip=profile.Sunset?"Сменить фон на Night":"Сменить фон на Sunset";
         AutomationProperties.SetItemStatus(Btn("Scenery"),Text("SceneName").Text);
     }
     void ResetDraft(){
@@ -486,17 +498,16 @@ sealed class Launcher : Window {
         foreach(string name in new[]{"Behavior","Automatic","Motion"})PaintSwitch(Get<CheckBox>(name),false);
         UpdatePolicy();
     }
-    int displayedNews;
     void DisplayNews(string text,bool cached=false){
         var parts=text.Replace("\r","").Split(new[]{'\n'},4);
         int number=Release.Number(parts[0]);
-        if(parts.Length!=4 || number==0 || number<displayedNews || string.IsNullOrWhiteSpace(parts[2]))return;
+        if(parts.Length!=4 || number==0 || number<GameStore.RequiredVersion || string.IsNullOrWhiteSpace(parts[2]))return;
         // A replacement launcher can correct the notes without changing the release tag.
-        if(cached && number==displayedNews &&
+        if(cached && number==Release.Number(GameStore.BuildTag) &&
             File.GetLastWriteTimeUtc(GameStore.CachedNews)<File.GetLastWriteTimeUtc(typeof(Launcher).Assembly.Location))return;
         DateTime date;
         if(!DateTime.TryParseExact(parts[1],"yyyy-MM-dd",CultureInfo.InvariantCulture,DateTimeStyles.None,out date))return;
-        displayedNews=number;
+        GameStore.RememberVersion(number);
         Text("NewsDate").Text=date.ToString("d MMMM yyyy",CultureInfo.GetCultureInfo("ru-RU"));
         Text("LatestDate").Text="Что нового   ·   "+date.ToString("d MMMM",CultureInfo.GetCultureInfo("ru-RU"));
         if(Text("Headline").Text!=parts[2])Get<ScrollViewer>("NewsScroll").ScrollToTop();
@@ -505,33 +516,85 @@ sealed class Launcher : Window {
         Text("Headline").Text=parts[2];
         Text("Article").Text=parts[3].Trim();
     }
-    async Task RefreshRelease(CancellationToken token,bool refresh){
-        if(!Btn("RefreshNews").IsEnabled)return;
-        Btn("RefreshNews").IsEnabled=false;
+    async Task<Release> RefreshRelease(CancellationToken token,bool refresh){
         Text("NewsSource").Text="Проверяем новости…";
         try{
             var release=await Release.Latest(token);
             token.ThrowIfCancellationRequested();
-            latest=release;
             Text("NewsSource").Text="Сохранённая копия";
-            if(release!=null && Release.Number(release.Tag)>=displayedNews){
-                DisplayNews(release.News);
-                Text("NewsSource").Text=refresh?"Новости обновлены":"";
-                try{File.WriteAllText(GameStore.CachedNews,release.News);}
-                catch(IOException){}catch(UnauthorizedAccessException){}
+            if(release==null || Release.Number(release.Tag)<GameStore.RequiredVersion)return null;
+            if(launcherRelease!=null && launcherRelease.Hash!=release.Hash){
+                launcherRelease=null;launcherReady=false;
             }
+            DisplayNews(release.News);
+            Text("NewsSource").Text=refresh?"Новости обновлены":"";
+            try{File.WriteAllText(GameStore.CachedNews,release.News);}
+            catch(IOException){}catch(UnauthorizedAccessException){}
+            return release;
         }catch(OperationCanceledException){
             Text("NewsSource").Text="Сохранённая копия";
             throw;
-        }finally{Btn("RefreshNews").IsEnabled=true;}
+        }
+    }
+    void RefreshLauncherButton(){
+        var button=Btn("RestartLauncher");
+        bool show=launcherRelease!=null && !GameStore.UpdateRequired;
+        button.Visibility=ShowIf(show);
+        Text("Version").MaxWidth=show?110:220;
+        status.MaxWidth=show?174:286;
+        if(!show)return;
+        bool cancelling=launcherTransfer!=null && launcherTransfer.IsCancellationRequested;
+        button.IsEnabled=!Busy && !session.IsRunning && !confirming && !restarting && !cancelling;
+        button.Content=restarting?"Перезапуск…":cancelling?"Отмена…":launcherTransfer!=null?"Лаунчер · "+launcherPercent+" %   ×":
+            launcherReady?"Перезапустить лаунчер":"Обновить лаунчер";
+        button.ToolTip=launcherTransfer!=null?"Отменить загрузку лаунчера":
+            launcherReady?"Обновление готово. Перезапустите лаунчер, чтобы применить его.":"Скачать обновление лаунчера с GitHub";
+        AutomationProperties.SetName(button,launcherTransfer!=null && !cancelling?"Отменить загрузку лаунчера":(string)button.Content);
+    }
+    async void UpdateLauncher(){
+        if(Busy || session.IsRunning || restarting || confirming || launcherRelease==null)return;
+        if(launcherTransfer!=null){launcherTransfer.Cancel();RefreshLauncherButton();return;}
+        var release=launcherRelease;
+        deferredHash=release.Hash;
+        if(launcherReady){
+            if(editing){ShowPage(Page.Profile);Notice("Сохраните или отмените изменения профиля.");return;}
+            restarting=true;RefreshMenu();
+            try{
+                await Task.Run(()=>LauncherUpdate.Restart(release));
+                restarting=false;
+                Close();
+            }catch(Exception e){
+                restarting=false;
+                if(e is InvalidDataException || e is FileNotFoundException)launcherReady=false;
+                RefreshMenu();
+                Notice("Не удалось перезапустить лаунчер. "+e.Message,true);
+            }
+            return;
+        }
+        using(var transfer=new CancellationTokenSource()){
+            launcherTransfer=transfer;launcherPercent=0;RefreshMenu();
+            IProgress<int> report=new Progress<int>(percent=>{
+                if(launcherTransfer!=transfer || transfer.IsCancellationRequested)return;
+                launcherPercent=percent;
+                RefreshLauncherButton();
+            });
+            try{
+                await Task.Run(()=>LauncherUpdate.Download(release,transfer.Token,report.Report));
+                launcherReady=true;
+            }catch(Exception e){
+                if(!transfer.IsCancellationRequested)
+                    Notice(e is InvalidDataException?e.Message:"Не удалось загрузить лаунчер. Повторите попытку.",true);
+            }finally{
+                launcherTransfer=null;RefreshMenu();
+                if(closePending)Close();
+            }
+        }
     }
     async void Play(){
-        if(session.IsRunning || confirming || Busy && !checking)return;
-        if(!GameStore.Installed){
-            ShowPage(Page.Downloads);await UpdateGame(true,false);return;
+        if(session.IsRunning || confirming || Busy || restarting)return;
+        if(!GameStore.Installed || GameStore.UpdateRequired){
+            ShowPage(Page.Downloads);await UpdateGame(UpdateAction.Install);return;
         }
-        bool skippedCheck=checking;
-        if(skippedCheck)operation.Cancel();
         try{
             using(var game=GameStore.Play()){
                 session.Restart();RefreshMenu();SelectMode(false);timer.Start();
@@ -541,7 +604,6 @@ sealed class Launcher : Window {
                     timer.Stop();session.Stop();
                     profile.Seconds+=(long)session.Elapsed.TotalSeconds;
                     session.Reset();
-                    if(skippedCheck)SetStatus("Готово к запуску","Проверка обновлений была пропущена при запуске игры.");
                     if(!IsVisible)RestoreWindow();
                 }
                 profile.Save();profile.ReadGame();UpdateProfile();UpdateSettings();
@@ -555,36 +617,41 @@ sealed class Launcher : Window {
         confirming=show;
         Btn("ConfirmRepair").Visibility=Btn("KeepFiles").Visibility=ShowIf(show);
         detail.Text=show?"Переустановить игру?":lastDetail;
-        speed.Text=show?"Лаунчер заменит всё содержимое папки игры. Профиль, настройки и время игры сохранятся.":lastHelp;
+        speed.Text=show?"Лаунчер заменит файлы игры и сбросит все её настройки.\nПрофиль и время игры сохранятся.":lastHelp;
         detail.ToolTip=detail.Text;
         speed.ToolTip=speed.Text;
         RefreshMenu();
         Btn(show?"KeepFiles":"Repair").Focus();
     }
     void RefreshMenu(){
-        bool available=!Busy && !session.IsRunning;
+        bool available=!Busy && !session.IsRunning && !restarting;
+        bool canUpdate=available && launcherTransfer==null;
         bool installed=GameStore.Installed;
-        Btn("Play").IsEnabled=available || (checking && installed && !session.IsRunning);
-        Btn("LaunchInstalled").Visibility=ShowIf(installed && !confirming && (!Busy || checking));
-        Btn("LaunchInstalled").IsEnabled=Btn("Play").IsEnabled;
-        Text("PlayText").Text=Text("LaunchLabel").Text=session.IsRunning?"В игре":installed?"Играть":"Установить";
+        bool updateAvailable=GameStore.UpdateRequired;
+        bool canLaunch=installed && !updateAvailable && !confirming && !Busy;
+        Btn("Play").IsEnabled=available && (canLaunch || canUpdate);
+        Btn("LaunchInstalled").Visibility=ShowIf(canLaunch);
+        Btn("LaunchInstalled").IsEnabled=canLaunch && available;
+        Text("PlayText").Text=Text("LaunchLabel").Text=session.IsRunning?"В игре":!installed?"Установить":updateAvailable?"Обновить":"Играть";
         var glyph=Get<System.Windows.Shapes.Path>("PlayIcon");
-        glyph.Data=(Geometry)layout.Resources[installed?"StartGame":"Install"];
-        Btn("Check").IsEnabled=available;
+        glyph.Data=(Geometry)layout.Resources[installed && !updateAvailable?"StartGame":"Install"];
+        Btn("RefreshNews").IsEnabled=canUpdate;
+        Btn("Check").IsEnabled=canUpdate;
         Btn("Check").Content=!installed?"Установить игру":updateAvailable?"Обновить игру":"Проверить обновления";
         Btn("Check").ToolTip=installed && !updateAvailable?"Проверить обновления    F5":null;
-        Btn("Repair").IsEnabled=available && installed;
+        Btn("Repair").IsEnabled=canUpdate && installed;
         Btn("Files").IsEnabled=Btn("OpenFolder").IsEnabled=Btn("CopyPath").IsEnabled=installed && !writing;
-        Btn("Cancel").Visibility=ShowIf(Busy && !writing);
-        Btn("Cancel").Content=checking?"Отменить проверку":unpacking?"Отменить установку":"Отменить загрузку";
+        Btn("Cancel").Visibility=ShowIf(Busy && !writing && !checking);
+        Btn("Cancel").Content=unpacking?"Отменить установку":"Отменить загрузку";
         Btn("Cancel").IsEnabled=Busy && !operation.IsCancellationRequested;
         Btn("Check").Visibility=ShowIf(!Busy && !confirming);
         Btn("Repair").Visibility=ShowIf(!Busy && !confirming && installed);
         Btn("ReleaseAccess").Visibility=ShowIf(!Busy && !confirming && restricted);
         Btn("HomeTransfer").Visibility=ShowIf(Busy && !checking);
-        Text("Version").Text=installed?GameStore.Version:"Лаунчер "+GameStore.BuildTag;
+        Text("Version").Text=installed?GameStore.Version:launcherRelease!=null?GameStore.BuildTag:"Лаунчер "+GameStore.BuildTag;
         Text("InstalledTag").Text=installed?Text("Version").Text:"Не установлена";
-        foreach(var mode in modes)mode.IsEnabled=!session.IsRunning;
+        foreach(var mode in modes)mode.IsEnabled=!session.IsRunning && !writing;
+        RefreshLauncherButton();
     }
     void SetStatus(string text,string help="",string tone="Ok",string full=null){
         status.Text=text;
@@ -608,39 +675,57 @@ sealed class Launcher : Window {
         foreach(string name in new[]{"Fill","HomeFill"})
             Animate(Get<FrameworkElement>(name).RenderTransform,ScaleTransform.ScaleXProperty,Math.Max(0,fraction),fraction<=0?0:120);
     }
-    async void CheckUpdates(){await UpdateGame(false,false);}
-    async Task UpdateGame(bool install,bool force){
-        if(Busy || session.IsRunning)return;
+    async void CheckUpdates(){await UpdateGame(UpdateAction.Check);}
+    async Task UpdateGame(UpdateAction action){
+        if(Busy || session.IsRunning || launcherTransfer!=null || restarting)return;
+        bool downloadLauncher=false;
         operation=new CancellationTokenSource();
-        checking=!install && !force;
+        checking=action==UpdateAction.Check || action==UpdateAction.News ||
+            GameStore.RequiredVersion>Release.Number(GameStore.BuildTag);
         restricted=false;
         RefreshMenu();
         try{
             var token=operation.Token;
+            Release latest=null;
             if(checking){
                 Progress("Проверяем обновления…",-1);
-                await RefreshRelease(token,false);
+                latest=await RefreshRelease(token,action==UpdateAction.News);
             }
-            var result=await GameStore.Update(latest,install,force,profile.Auto,(message,fraction)=>{
+            var result=await GameStore.Update(latest,action,profile.Auto,(message,fraction)=>{
                 if(operation!=null && operation.Token==token)Progress(message,fraction);
             },token);
-            updateAvailable=result.StartsWith("Доступно обновление",StringComparison.Ordinal);
-            if(updateAvailable)SetStatus("Доступно обновление","Нажмите «Обновить игру», чтобы установить новую версию.","Ice",result);
-            else if(result=="Готово к запуску")SetStatus(result,"Игра установлена.");
-            else if(result=="Можно играть офлайн")SetStatus(result,"Игра установлена. Проверить новые версии на GitHub пока не удалось.");
-            else if(!GameStore.Installed)SetStatus("Можно установить","Нажмите «Установить игру», чтобы начать установку.","Ice",result);
-            else SetStatus(result,"","Ice");
+            if(result==GameStatus.Offline){
+                bool needsNetwork=GameStore.RequiredVersion>Release.Number(GameStore.BuildTag) && (!GameStore.Installed || GameStore.UpdateRequired);
+                SetStatus("Не удалось проверить обновления",needsNetwork?"Для обновления игры подключитесь к интернету.":"","Warning");
+            }
+            else if(result==GameStatus.Running)SetStatus("Закройте игру для обновления","","Ice");
+            else if(result==GameStatus.Ready){
+                bool reinstall=action==UpdateAction.Reinstall;
+                if(reinstall){profile.ReadGame();SelectMode(false);}
+                SetStatus("Готово к запуску",reinstall?"Игра переустановлена. Настройки сброшены.":"Игра установлена.");
+            }
+            else if(GameStore.Installed)SetStatus("Доступно обновление","Чтобы запустить игру, установите новую версию.","Ice","Доступно обновление "+latest.Tag);
+            else SetStatus("Можно установить","Нажмите «Установить игру», чтобы начать установку.","Ice","Доступна версия "+latest.Tag);
+            if(latest!=null && !GameStore.UpdateRequired){
+                LauncherUpdate.State state;
+                try{state=await Task.Run(()=>LauncherUpdate.Inspect(latest));}
+                catch(IOException){Notice("Не удалось прочитать файл лаунчера. Повторите проверку.",true);return;}
+                catch(UnauthorizedAccessException){Notice("Нет доступа к файлу лаунчера.",true);return;}
+                launcherRelease=state==LauncherUpdate.State.Current?null:latest;
+                launcherReady=state==LauncherUpdate.State.Ready;
+                downloadLauncher=state==LauncherUpdate.State.Available && GameStore.Installed &&
+                    profile.Auto && action==UpdateAction.Check && deferredHash!=latest.Hash;
+            }
         }catch(OperationCanceledException){
-            if(session.IsRunning)SetStatus("Игра запущена","Обновления можно проверить после выхода из игры.","Ice");
-            else SetStatus(checking?"Проверка отменена":unpacking?"Установка отменена":"Загрузка отменена",GameStore.Installed?"Можно запустить установленную версию.":"Повторите установку, когда будете готовы.","Muted");
+            string help=GameStore.UpdateRequired?"Для запуска игры завершите обновление.":
+                GameStore.Installed?"Можно запустить установленную версию.":"Повторите установку, когда будете готовы.";
+            SetStatus(checking?"Проверка отменена":unpacking?"Установка отменена":"Загрузка отменена",help,"Muted");
         }catch(WebException e){
             var response=e.Response as HttpWebResponse;
             restricted=response!=null && (response.StatusCode==HttpStatusCode.NotFound || response.StatusCode==HttpStatusCode.Forbidden);
             if(response!=null)response.Dispose();
-            latest=null;
             string reason=restricted?"Релиз недоступен без авторизации. Войдите в GitHub в браузере, чтобы открыть страницу релиза.":"Проверьте подключение к интернету и повторите попытку.";
-            if(!GameStore.Installed)reason="Нажмите «Установить игру» ещё раз, чтобы установить версию из лаунчера без интернета.";
-            SetStatus(GameStore.Installed?"Можно играть офлайн":"Загрузка недоступна",reason,"Warning",
+            SetStatus(GameStore.UpdateRequired?"Требуется обновление":"Загрузка недоступна",reason,"Warning",
                 checking?"Не удалось проверить обновления":"Не удалось загрузить игру");
         }catch(Exception e){SetStatus(checking?"Ошибка проверки":"Ошибка установки",e.GetBaseException().Message,"Error");}
         finally{
@@ -648,6 +733,7 @@ sealed class Launcher : Window {
             Get<Grid>("Track").Visibility=Visibility.Collapsed;
             RefreshMenu();
             if(closePending)Close();
+            else if(downloadLauncher)UpdateLauncher();
         }
     }
 }

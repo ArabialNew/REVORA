@@ -44,7 +44,7 @@ try {
         /resource:..\Art\Backgrounds\BaysideSunset.png,sunset /resource:..\Art\Logo\Night.png,night /resource:..\Art\Logo\Apex.png,apex /resource:..\Art\Logo\Pilot.png,red `
         /resource:..\Release.txt,news `
         /resource:..\..\Licenses\GoogleSans-OFL.txt,GoogleSans-OFL.txt /resource:..\..\Licenses\GoogleSans-TRADEMARKS.md,GoogleSans-TRADEMARKS.md `
-        "/out:$candidate" $versionFile Launcher.cs GameStore.cs Release.cs Profile.cs @extra
+        "/out:$candidate" $versionFile Launcher.cs GameStore.cs Release.cs Profile.cs LauncherUpdate.cs @extra
     if($LASTEXITCODE){throw 'Launcher build failed'}
 
     # A self-extracting ZIP. Offsets are relative to the start of the EXE, so

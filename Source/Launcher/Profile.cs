@@ -3,9 +3,12 @@ using System.IO;
 using System.Text;
 using Microsoft.Win32;
 
-// Only write the corresponding Unity preference on an explicit edit.
 sealed class Profile {
+#if LAUNCHER_TEST
+    internal static readonly string Key=@"Software\REVORA.LauncherTest."+Guid.NewGuid();
+#else
     const string Key=@"Software\Mica Workshop\REVORA";
+#endif
     const string NickKey="RoomNick_h560253845",ModeKey="WindowMode_h1881067946",WindowKey="WindowedMode_h1258603275";
     static readonly string Settings=Path.Combine(GameStore.Root,"launcher.ini");
     public bool Auto=true,Minimize=true,Sunset,Motion=true;
@@ -27,7 +30,7 @@ sealed class Profile {
         ReadGame();
     }
     public void ReadGame(){
-#if !LAUNCHER_TEST
+        Mode=0;
         using(var key=Registry.CurrentUser.OpenSubKey(Key)){
             if(key==null)return;
             var data=key.GetValue(NickKey) as byte[];
@@ -35,7 +38,21 @@ sealed class Profile {
             if(string.IsNullOrWhiteSpace(Name))Name="Водитель";
             Mode=Math.Max(0,Math.Min(3,(int)key.GetValue(ModeKey,0)));
         }
-#endif
+    }
+    public static void ResetGameSettings(){
+        if(GameStore.Running())throw new InvalidOperationException("Закройте игру и повторите переустановку.");
+        using(var key=Registry.CurrentUser.OpenSubKey(Key,true)){
+            if(key==null)return;
+            foreach(string name in key.GetValueNames()){
+                // PlayerPrefs shares this key with the nickname and Unity service identities.
+                if(name.Equals(NickKey,StringComparison.OrdinalIgnoreCase) ||
+                    name.IndexOf(".unity.services.authentication.",StringComparison.OrdinalIgnoreCase)>=0 ||
+                    name.StartsWith("unity.",StringComparison.OrdinalIgnoreCase) ||
+                    name.StartsWith("unity_connect.",StringComparison.OrdinalIgnoreCase) ||
+                    name.StartsWith("UnityInstallationId_h",StringComparison.OrdinalIgnoreCase))continue;
+                key.DeleteValue(name,false);
+            }
+        }
     }
     public static string NameError(string name){
         name=name.Trim();
@@ -49,20 +66,16 @@ sealed class Profile {
         var error=NameError(name);
         if(error!=null)throw new ArgumentException(error);
         if(GameStore.Running())throw new InvalidOperationException("Сначала закройте игру.");
-#if !LAUNCHER_TEST
         using(var key=Registry.CurrentUser.CreateSubKey(Key))
             key.SetValue(NickKey,Encoding.UTF8.GetBytes(name+"\0"),RegistryValueKind.Binary);
-#endif
         Name=name;
     }
     public void SetMode(int mode){
         if(GameStore.Running())throw new InvalidOperationException("Сначала закройте игру.");
-#if !LAUNCHER_TEST
         using(var key=Registry.CurrentUser.CreateSubKey(Key)){
             if(mode!=3)key.SetValue(WindowKey,mode);
             key.SetValue(ModeKey,mode);
         }
-#endif
         Mode=mode;
     }
     public void Save(){

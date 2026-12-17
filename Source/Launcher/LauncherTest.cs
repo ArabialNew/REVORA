@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
-using System.Security.Cryptography;
 using System.Threading;
 using System.Windows;
 using System.Windows.Controls;
@@ -11,6 +10,7 @@ using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Threading.Tasks;
 using System.Diagnostics;
+using Microsoft.Win32;
 
 static class LauncherTest {
     static Launcher window;
@@ -83,7 +83,8 @@ static class LauncherTest {
         Click("Home");await Wait();
         var sunset=(Image)Layout.FindName("Sunset");
         Click("Scenery");await Wait();
-        if(!new Profile().Sunset || sunset.Opacity!=1 || Text("SceneName").Text!="Bayside Sunset")throw new Exception("Scenery persistence");
+        if(!new Profile().Sunset || sunset.Opacity!=1 || Text("SceneName").Text!="Sunset" ||
+            (string)Item("Scenery").ToolTip!="Сменить фон на Night")throw new Exception("Scenery persistence");
         Capture("sunset");
         Click("Settings");await Wait();Capture("sunset-settings");Press(Key.Escape);
         Click("Scenery");await Task.Delay(64);
@@ -91,24 +92,160 @@ static class LauncherTest {
         Click("Scenery");
         if(SystemParameters.ClientAreaAnimation && Math.Abs(before-sunset.Opacity)>.01)throw new Exception("Scenery reversal");
         Click("Scenery");await Wait();
-        if(new Profile().Sunset || sunset.Opacity!=0 || Text("SceneName").Text!="Bayside Night")throw new Exception("Scenery restore");
+        if(new Profile().Sunset || sunset.Opacity!=0 || Text("SceneName").Text!="Night" ||
+            (string)Item("Scenery").ToolTip!="Сменить фон на Sunset")throw new Exception("Scenery restore");
         Console.WriteLine("Mode, keyboard rows, toggle reversal, motion preference and both backgrounds OK");
     }
-    static void WriteRelease(string hash,long size){
+    const string PlayerId="test.default.unity.services.authentication.player_id_h1";
+    static readonly string[] GameSettings={
+        "VideoPreset_h184909585","Screenmanager Resolution Width_h182942802","UnitySelectMonitor_h17969598",
+        "Volume_h3158011725","Sensitivity_h1","TuneStage_h3603354283","G90.2.0_h1200770249","Map_h193446873"
+    };
+    static void SeedSettings(Profile profile){
+        profile.SaveName("Гонщик");
+        profile.SetMode(2);
+        using(var key=Registry.CurrentUser.OpenSubKey(Profile.Key,true)){
+            key.SetValue(PlayerId,"test-player");
+            foreach(var setting in GameSettings)key.SetValue(setting,1);
+        }
+    }
+    static void CheckSettings(bool reset){
+        var profile=new Profile();
+        if(profile.Mode!=(reset?0:2) || profile.Name!="Гонщик" || profile.Seconds!=123)
+            throw new Exception("Unexpected screen mode or lost profile");
+        using(var key=Registry.CurrentUser.OpenSubKey(Profile.Key)){
+            if((string)key.GetValue(PlayerId)!="test-player" || key.ValueCount!=(reset?2:GameSettings.Length+4))
+                throw new Exception("Unexpected PlayerPrefs after install, cancellation or reinstall");
+        }
+    }
+    static void WriteRelease(string hash,long size,string tag=null){
         File.WriteAllText(Path.Combine(GameStore.Root,"latest"),
-            "{\"tag_name\":\""+FileVersionInfo.GetVersionInfo(typeof(LauncherTest).Assembly.Location).ProductVersion+
+            "{\"tag_name\":\""+(tag??FileVersionInfo.GetVersionInfo(typeof(LauncherTest).Assembly.Location).ProductVersion)+
             "\",\"name\":\"REVORA\",\"published_at\":\"2026-12-17T00:00:00Z\",\"body\":\"Новости тестового выпуска\","+
             "\"assets\":[{\"name\":\"REVORA-Launcher.exe\",\"size\":"+size+",\"digest\":\"sha256:"+hash+"\"}]}");
+    }
+    static void WriteBundleRelease(string path){
+        using(var file=File.OpenRead(path))WriteRelease(GameStore.Digest(file).ToLowerInvariant(),file.Length);
+    }
+    static string NewLauncher(){
+        // Change only the test EXE's digest, keeping the same version and game payload.
+        string path=Path.Combine(GameStore.Root,"REVORA-Launcher.exe");
+        File.Copy(typeof(LauncherTest).Assembly.Location,path,true);
+        using(var file=File.Open(path,FileMode.Append))file.WriteByte(0);
+        WriteBundleRelease(path);
+        return path;
+    }
+    static int SwapChild(string[] args,string location){
+        string dir=Path.GetDirectoryName(location);
+        if(!dir.StartsWith(Path.Combine(Path.GetTempPath(),"REVORA.Tests","LauncherTest-")))return 1;
+        if(args.Length==3 && args[0]=="--revora-restart"){
+            LauncherUpdate.FinishRestart(args);
+            using(var signal=EventWaitHandle.OpenExisting(@"Local\REVORA."+Path.GetFileName(dir)))signal.Set();
+            return 0;
+        }
+        GameStore.Initialize();
+        try{
+            Environment.SetEnvironmentVariable("REVORA_TEST_RELEASE",GameStore.Root);
+            NewLauncher();
+            var release=Release.Latest(CancellationToken.None).GetAwaiter().GetResult();
+            LauncherUpdate.Download(release,CancellationToken.None,delegate{});
+            LauncherUpdate.Restart(release);
+            return 0;
+        }finally{Directory.Delete(GameStore.Root,true);}
+    }
+    static void TestSwap(){
+        string path=Path.Combine(GameStore.Root,"LauncherSwapTest.exe");
+        File.Copy(typeof(LauncherTest).Assembly.Location,path);
+        long size=new FileInfo(path).Length;
+        using(var signal=new EventWaitHandle(false,EventResetMode.AutoReset,@"Local\REVORA."+Path.GetFileName(GameStore.Root)))
+        using(var child=Process.Start(new ProcessStartInfo(path){UseShellExecute=false,CreateNoWindow=true})){
+            if(!child.WaitForExit(30000) || child.ExitCode!=0 || !signal.WaitOne(20000) ||
+                new FileInfo(path).Length!=size+1 || Directory.GetFiles(GameStore.Root,"*.old").Length!=0)
+                throw new Exception("In-place launcher restart failed");
+        }
+        Console.WriteLine("Running EXE replaced, restarted and cleaned up under the same game tag OK");
+    }
+    static async Task CheckLauncherUpdate(){
+        string pending=Path.Combine(GameStore.Root,"launcher.pending");
+        string remote=NewLauncher();
+        Click("Home");Press(Key.F5);await Wait();
+        if(GameStore.UpdateRequired || Text("PlayText").Text!="Играть" || !Item("RestartLauncher").IsVisible ||
+            (string)Item("RestartLauncher").Content!="Обновить лаунчер")throw new Exception("Launcher-only update");
+        Click("RestartLauncher");
+        if(!Item("Play").IsEnabled || Item("Check").IsEnabled)throw new Exception("Launcher transfer blocked the game or allowed simultaneous updates");
+        Click("RestartLauncher");await Wait();
+        if(File.Exists(pending) || File.Exists(pending+".part") || (string)Item("RestartLauncher").Content!="Обновить лаунчер")
+            throw new Exception("Launcher cancellation");
+        Click("RestartLauncher");await Wait();
+        if((string)Item("RestartLauncher").Content!="Перезапустить лаунчер" || Text("PlayText").Text!="Играть")
+            throw new Exception("Launcher download: "+Text("Feedback").Text);
+        Capture("restart");
+        Click("Profile");Click("Avatar1");Click("RestartLauncher");await Wait();
+        if(!Item("Save").IsEnabled || !Text("Feedback").Text.Contains("профиля"))throw new Exception("Restart lost the unsaved profile");
+        Click("Discard");Click("Home");
+        File.WriteAllText(pending,"changed after verification");
+        Click("RestartLauncher");await Wait();
+        if((string)Item("RestartLauncher").Content!="Обновить лаунчер" || !Text("Feedback").Text.Contains("SHA-256"))
+            throw new Exception("Changed launcher was accepted");
+        // A subsequent replacement under the exact same tag should download automatically.
+        using(var file=File.Open(remote,FileMode.Append))file.WriteByte(1);
+        WriteBundleRelease(remote);
+        Click("Settings");Toggle("Automatic");Click("Home");
+        Press(Key.F5);await Wait();
+        if((string)Item("RestartLauncher").Content!="Перезапустить лаунчер" || !File.Exists(pending) ||
+            new FileInfo(pending).Length!=new FileInfo(remote).Length)throw new Exception("Automatic launcher download");
+        File.Delete(remote);
+        File.Delete(Path.Combine(GameStore.Root,"latest"));
+        Press(Key.F5);await Wait();
+        if(Text("Status").Text!="Не удалось проверить обновления" || !Item("RestartLauncher").IsEnabled ||
+            (string)Item("RestartLauncher").Content!="Перезапустить лаунчер" || !Item("Play").IsEnabled ||
+            Text("Status").ActualHeight>Item("Transfer").ActualHeight ||
+            Canvas.GetLeft(Item("Transfer"))+Item("Transfer").ActualWidth>Canvas.GetLeft(Item("RestartLauncher"))-8)
+            throw new Exception("Offline status and prepared update");
+        Capture("restart-offline");
+        Console.WriteLine("Manual and automatic same-tag update, cancel, draft, tampering and offline restart button OK");
+    }
+    static void CheckUpdateRequired(){
+        if(!GameStore.UpdateRequired || !Item("Play").IsEnabled || Text("PlayText").Text!="Обновить" ||
+            (string)Item("Check").Content!="Обновить игру" || Item("LaunchInstalled").IsEnabled ||
+            Item("LaunchInstalled").Visibility!=Visibility.Collapsed)
+            throw new Exception("Outdated game can be launched: "+Text("Status").Text);
+    }
+    static async Task CachedUpdate(string manifest){
+        string tag=GameStore.BuildTag;
+        WriteRelease(new string('0',64),1,"v1.0.0-alpha."+(Release.Number(tag)+1));
+        Click("News");Press(Key.F5);await Wait();
+        CheckUpdateRequired();
+        File.Delete(manifest);
+        // Simulate reopening the launcher offline, with only the saved release available.
+        var first=window;
+        GameStore.SimulateOlderBundle(tag);
+        window=new Launcher{WindowStartupLocation=WindowStartupLocation.Manual,Left=-5000,Top=0,ShowInTaskbar=false};
+        try{
+            window.Show();await Wait();
+            CheckUpdateRequired();
+            Click("Play");await Wait();
+            CheckUpdateRequired();
+            if(Text("Status").Text!="Не удалось проверить обновления" || GameStore.Version!=tag)
+                throw new Exception("Offline cache allowed an obsolete installation");
+        }finally{window.Close();window=first;}
+        Console.WriteLine("News refresh and offline restart enforce the cached update OK");
     }
     static async Task ManualAndOffline(){
         var marker=Path.Combine(GameStore.Game,".revora-version");
         string version=File.ReadAllText(marker);
-        File.WriteAllText(marker,"v0-test");
+        string older="v1.0.0-alpha."+(Release.Number(version)-1);
+        File.WriteAllText(marker,older);
         Click("Transfer");Press(Key.F5);await Wait();
-        if(GameStore.Version!="v0-test" || (string)Item("Check").Content!="Обновить игру" || !Item("LaunchInstalled").IsEnabled)
-            throw new Exception("Manual mode installed without confirmation or blocked Play");
-        Click("Check");await Wait();
-        if(File.ReadAllText(marker)!=version)throw new Exception("Manual update");
+        if(GameStore.Version!=older)throw new Exception("Manual mode installed without confirmation");
+        CheckUpdateRequired();
+        Click("Home");await Wait();Capture("update");
+        Click("Play");Click("Cancel");await Wait();
+        if(GameStore.Version!=older)throw new Exception("Cancelled update changed the game");
+        CheckUpdateRequired();
+        Click("Home");Item("Home").Focus();Press(Key.Enter);await Wait();
+        if(File.ReadAllText(marker)!=version || new Profile().Mode!=2 || Text("PlayText").Text!="Играть" ||
+            !Item("LaunchInstalled").IsEnabled)throw new Exception("Manual update via Enter");
         var fixture=Environment.GetEnvironmentVariable("REVORA_TEST_RELEASE");
         try{
             Environment.SetEnvironmentVariable("REVORA_TEST_RELEASE",GameStore.Root);
@@ -119,28 +256,41 @@ static class LauncherTest {
             GameStore.SimulateOlderBundle("v1.0.0-alpha.1");
             Press(Key.F5);await Wait();
             Click("Repair");Click("ConfirmRepair");await Wait();
-            if(!Text("Speed").Text.Contains("SHA-256") || File.ReadAllText(marker)!=version ||
+            if(!Text("Speed").Text.Contains("SHA-256") || File.ReadAllText(marker)!=version || new Profile().Mode!=2 ||
                 File.Exists(Path.Combine(GameStore.Root,"download.part")))throw new Exception("Bad archive replaced installation");
-            File.Delete(remote);
-            if(String.IsNullOrEmpty(fixture)){
-                File.Copy(typeof(LauncherTest).Assembly.Location,remote);
-                using(var hash=SHA256.Create())
-                using(var input=File.OpenRead(remote))
-                    WriteRelease(BitConverter.ToString(hash.ComputeHash(input)).Replace("-","").ToLowerInvariant(),input.Length);
-            }else Environment.SetEnvironmentVariable("REVORA_TEST_RELEASE",fixture);
             File.WriteAllText(marker,"v1.0.0-alpha.1");
+            Press(Key.F5);await Wait();
+            CheckUpdateRequired();
+            Click("Check");await Wait();
+            if(!Text("Speed").Text.Contains("SHA-256"))throw new Exception("Corrupt update");
+            CheckUpdateRequired();
+            File.Delete(remote);
+            File.Delete(manifest);
+            Press(Key.F5);await Wait();
+            CheckUpdateRequired();
+            if(Text("Status").Text!="Не удалось проверить обновления")throw new Exception("Offline bypass");
+            if(String.IsNullOrEmpty(fixture))NewLauncher();
+            else Environment.SetEnvironmentVariable("REVORA_TEST_RELEASE",fixture);
             Click("Settings");Toggle("Automatic");Click("Downloads");Press(Key.F5);await Wait();
-            if(File.ReadAllText(marker)!=version || File.Exists(Path.Combine(GameStore.Root,"download.part")))
+            if(File.ReadAllText(marker)!=version || new Profile().Mode!=2 || File.Exists(Path.Combine(GameStore.Root,"download.part")) ||
+                (string)Item("RestartLauncher").Content!="Перезапустить лаунчер" || !File.Exists(Path.Combine(GameStore.Root,"launcher.pending")))
                 throw new Exception("Verified upgrade: "+Text("Speed").Text);
-            Console.WriteLine("GitHub metadata, SHA-256 and upgrade from a newer launcher download OK");
+            Console.WriteLine("GitHub metadata, SHA-256 and new game/launcher from one download OK");
             Environment.SetEnvironmentVariable("REVORA_TEST_RELEASE",GameStore.Root);
             File.Delete(manifest);
             Press(Key.F5);await Wait();
             Click("Repair");Click("ConfirmRepair");await Wait();
-            if(File.ReadAllText(marker)!=version || !Text("Speed").Text.Contains("свежий лаунчер"))throw new Exception("Offline downgrade");
+            if(File.ReadAllText(marker)!=version || new Profile().Mode!=2 || !Text("Speed").Text.Contains("свежий лаунчер"))throw new Exception("Offline downgrade");
             GameStore.SimulateOlderBundle(version);
+            WriteBundleRelease(typeof(LauncherTest).Assembly.Location);
             Press(Key.F5);await Wait();
-            if(!Item("LaunchInstalled").IsEnabled || !Text("Status").Text.Contains("офлайн"))throw new Exception("Offline launch unavailable");
+            if(Item("RestartLauncher").IsVisible || File.Exists(Path.Combine(GameStore.Root,"launcher.pending")))
+                throw new Exception("Repeated launcher update with identical hash");
+            File.Delete(manifest);
+            Press(Key.F5);await Wait();
+            if(!Item("LaunchInstalled").IsEnabled || Text("Status").Text!="Не удалось проверить обновления")
+                throw new Exception("Offline launch unavailable");
+            Capture("offline");
             Click("News");Press(Key.F5);await Wait();
             if(Text("NewsSource").Text!="Сохранённая копия" || Text("Headline").Text=="")throw new Exception("Offline news");
             string article=Text("Article").Text;
@@ -161,6 +311,9 @@ static class LauncherTest {
             await Wait();
             if(!File.Exists(Path.Combine(GameStore.Game,"played.test")) || !Item("Play").IsEnabled)
                 throw new Exception("Offline game process");
+            Click("Settings");Toggle("Automatic");
+            await CheckLauncherUpdate();
+            await CachedUpdate(manifest);
         }finally{Environment.SetEnvironmentVariable("REVORA_TEST_RELEASE",fixture);}
         Console.WriteLine("Manual update, SHA-256 rejection, long/cached news and offline launch with test player OK");
     }
@@ -309,17 +462,20 @@ static class LauncherTest {
                 moving[moving.Count/2],moving[(int)(moving.Count*.95)],moving[moving.Count-1],GC.CollectionCount(0)-collections);
         }
     }
-    [STAThread] static int Main(){
+    [STAThread] static int Main(string[] args){
+        string location=typeof(LauncherTest).Assembly.Location;
+        if(Path.GetFileName(location)=="LauncherSwapTest.exe")return SwapChild(args,location);
         if(Path.GetFileName(typeof(LauncherTest).Assembly.Location)=="REVORA.exe"){
             File.WriteAllText("played.test","ok");return 0;
         }
         var app=new Application();
         GameStore.Initialize();
         if(String.IsNullOrEmpty(Environment.GetEnvironmentVariable("REVORA_TEST_RELEASE")))
-            WriteRelease(new string('0',64),1);
-        File.WriteAllLines(Path.Combine(GameStore.Root,"launcher.ini"),new[]{"auto","hide","0"});
+            WriteBundleRelease(location);
+        File.WriteAllLines(Path.Combine(GameStore.Root,"launcher.ini"),new[]{"auto","hide","123"});
         var legacy=new Profile();
         if(!legacy.Auto || !legacy.Minimize || !legacy.Motion || legacy.Sunset || legacy.Avatar!=0)throw new Exception("Legacy profile");
+        SeedSettings(legacy);
         if(typeof(LauncherTest).Assembly.GetManifestResourceInfo("pass")!=null)throw new Exception("Retired wallpaper");
         bool measure=Array.IndexOf(Environment.GetCommandLineArgs(),"--measure")>=0;
         window=new Launcher{WindowStartupLocation=WindowStartupLocation.Manual,Left=measure?120:-5000,Top=0,ShowInTaskbar=false};
@@ -329,12 +485,14 @@ static class LauncherTest {
                 await Wait();
                 CheckLayout();
                 if(Array.IndexOf(Environment.GetCommandLineArgs(),"--layout-only")>=0){result=0;return;}
+                await Task.Run((Action)TestSwap);
                 Capture("install");
                 Click("Play");Click("Cancel");await Wait();
                 if(GameStore.Installed || File.Exists(Path.Combine(GameStore.Root,"download.part")))throw new Exception("Cancel failed");
                 Click("Home");
                 Click("Play");await Wait();
                 if(!GameStore.Installed)throw new Exception("Install failed");
+                CheckSettings(false);
                 Console.WriteLine("Install OK");
                 string version=GameStore.Version;
                 File.WriteAllText(Path.Combine(GameStore.Root,"Game",".revora-version"),"v0-test");
@@ -355,15 +513,23 @@ static class LauncherTest {
                 if(!Item("Downloads").IsKeyboardFocused)throw new Exception("Downloads focus");
                 Click("Check");await Wait();
                 if(version!=GameStore.Version)throw new Exception("Upgrade failed");
+                CheckSettings(false);
                 Console.WriteLine("Upgrade OK");Capture("tools");
                 var dll=Path.Combine(GameStore.Root,"Game","UnityPlayer.dll");
                 File.Delete(dll);Click("Repair");
-                if(Text("Detail").Text!="Переустановить игру?" || !Text("Speed").Text.Contains("время игры сохранятся"))
+                if(Text("Detail").Text!="Переустановить игру?" || !Text("Speed").Text.Contains("сбросит все её настройки"))
                     throw new Exception("Reinstallation confirmation");
                 await Wait();Capture("reinstall");Press(Key.Escape);
                 if(!Item("Repair").IsVisible || File.Exists(dll))throw new Exception("Repair cancellation");
+                CheckSettings(false);
+                Click("Repair");Click("ConfirmRepair");Click("Cancel");await Wait();
+                if(File.Exists(dll))throw new Exception("Cancelled reinstall replaced files");
+                CheckSettings(false);
                 Click("Repair");Click("ConfirmRepair");await Wait();
-                if(!File.Exists(dll))throw new Exception("Repair failed");
+                if(!File.Exists(dll) || Indicator("ModeChoice").X!=0 || !Text("Speed").Text.Contains("Настройки сброшены"))
+                    throw new Exception("Repair failed");
+                CheckSettings(true);
+                Console.WriteLine("Reinstall resets game settings only after success, keeps profile and playtime OK");
                 Click("Settings");Click("Mode2");Toggle("Behavior");Toggle("Automatic");
                 await Wait();Capture("settings");
                 Click("Profile");Click("Avatar2");Click("Save");await Wait();Capture("profile");
@@ -382,6 +548,9 @@ static class LauncherTest {
             finally{app.Shutdown(result);}
         };
         try{return app.Run(window);}
-        finally{Directory.Delete(GameStore.Root,true);}
+        finally{
+            Registry.CurrentUser.DeleteSubKey(Profile.Key,false);
+            Directory.Delete(GameStore.Root,true);
+        }
     }
 }

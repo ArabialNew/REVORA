@@ -8,12 +8,22 @@ using System.Security.Cryptography;
 using System.Threading;
 using System.Threading.Tasks;
 
+enum UpdateAction { Check, News, Install, Reinstall }
+enum GameStatus { Available, Ready, Offline, Running }
+
 static class GameStore {
     static readonly string Bundle=typeof(GameStore).Assembly.Location;
     public static string BuildTag {get;private set;}
-    static GameStore(){BuildTag=FileVersionInfo.GetVersionInfo(Bundle).ProductVersion;}
+    // A failed check or a cancelled download must not make an older game playable.
+    public static int RequiredVersion {get;private set;}
+    static GameStore(){
+        BuildTag=FileVersionInfo.GetVersionInfo(Bundle).ProductVersion;
+        RequiredVersion=Release.Number(BuildTag);
+    }
+    public static void RememberVersion(int number){RequiredVersion=Math.Max(RequiredVersion,number);}
+    public static bool UpdateRequired {get{return Installed && Release.Number(Version)<RequiredVersion;}}
 #if LAUNCHER_TEST
-    internal static void SimulateOlderBundle(string version){BuildTag=version;}
+    internal static void SimulateOlderBundle(string version){BuildTag=version;RequiredVersion=Release.Number(version);}
     internal static readonly string Root=Path.Combine(Path.GetTempPath(),"REVORA.Tests","LauncherTest-"+Guid.NewGuid());
 #else
     internal static readonly string Root=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"REVORA");
@@ -31,22 +41,28 @@ static class GameStore {
     }
     public static void OpenFolder(){Process.Start(Game);}
     public static Process Play(){
+        if(UpdateRequired)throw new InvalidOperationException("Перед запуском обновите игру.");
         if(Running())throw new InvalidOperationException("Игра уже запущена");
         return Process.Start(new ProcessStartInfo(Exe){WorkingDirectory=Game});
     }
     public static bool Running(){return Process.GetProcessesByName("REVORA").Length!=0;}
     public static string CachedNews {get{return Path.Combine(Root,"news.txt");}}
-    public static async Task<string> Update(Release latest,bool install,bool force,bool auto,Action<string,double> progress,CancellationToken cancel){
+    public static async Task<GameStatus> Update(Release latest,UpdateAction action,bool auto,Action<string,double> progress,CancellationToken cancel){
         cancel.ThrowIfCancellationRequested();
+        bool reinstall=action==UpdateAction.Reinstall;
+        bool requested=action==UpdateAction.Install || reinstall;
         bool download=latest!=null && Release.Number(latest.Tag)>Release.Number(BuildTag);
         string tag=download?latest.Tag:BuildTag;
+        int target=Release.Number(tag);
+        RememberVersion(target);
         int current=Release.Number(Version);
-        if(!Installed && !install)return "Доступна версия "+tag;
-        if(!force && Installed && current>=Release.Number(tag))
-            return latest==null?"Можно играть офлайн":"Готово к запуску";
-        if(current>Release.Number(tag))throw new IOException("Для переустановки этой версии нужен более свежий лаунчер.");
-        if(!force && !install && !auto)return "Доступно обновление "+tag;
-        if(Running())return "Закройте игру для обновления";
+        if(current<RequiredVersion && target<RequiredVersion)return GameStatus.Offline;
+        if(!reinstall && Installed && current>=RequiredVersion)
+            return latest==null?GameStatus.Offline:GameStatus.Ready;
+        if(!requested && (!Installed || !auto || action==UpdateAction.News))
+            return latest==null?GameStatus.Offline:GameStatus.Available;
+        if(current>target)throw new IOException("Для переустановки этой версии нужен более свежий лаунчер.");
+        if(Running())return GameStatus.Running;
         if(Directory.Exists(Game) && !File.Exists(Marker(Game)))throw new IOException("Папка уже занята: "+Game);
         progress(download?"Подключаемся к GitHub…":"Подготовка файлов…",0);
         try {
@@ -71,8 +87,12 @@ static class GameStore {
             await Task.Run(()=>Extract(download?Zip:Bundle,tag,download?latest.Hash:null,cancel),cancel);
             cancel.ThrowIfCancellationRequested();
             progress("Завершаем установку…",1);
-            await Task.Run(()=>ReplaceGame());
-            return "Готово к запуску";
+            await Task.Run(delegate {
+                ReplaceGame();
+                if(reinstall)Profile.ResetGameSettings();
+                if(download)LauncherUpdate.KeepGameDownload(Zip);
+            });
+            return GameStatus.Ready;
         }catch(WebException){cancel.ThrowIfCancellationRequested();throw;}
         catch(IOException){cancel.ThrowIfCancellationRequested();throw;}
         finally{
@@ -86,7 +106,7 @@ static class GameStore {
             throw new IOException("Проверьте папку "+path);
         Directory.Delete(path,true);
     }
-    static string Digest(Stream stream){
+    internal static string Digest(Stream stream){
         using(var hash=SHA256.Create())return BitConverter.ToString(hash.ComputeHash(stream)).Replace("-","");
     }
     static void Extract(string package,string tag,string digest,CancellationToken cancel){

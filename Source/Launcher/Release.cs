@@ -54,7 +54,7 @@ sealed class Release {
         return null;
     }
     public void Download(string path,CancellationToken cancel,Action<long> received){
-        // Build the URL from a validated tag; never run the downloaded EXE.
+        // The URL is fixed by the validated tag; callers verify the release digest.
         using(var client=new Client(cancel))
         using(var input=client.OpenRead(Page+"download/"+Tag+"/"+FileName))
         using(var output=File.Create(path)){
@@ -80,6 +80,8 @@ sealed class Release {
             return base.GetWebRequest(new Uri(Path.Combine(fixture,Path.GetFileName(uri.LocalPath))));
 #else
             var request=(HttpWebRequest)base.GetWebRequest(uri);
+            // Both the metadata and the asset may change under the same game tag.
+            request.CachePolicy=new System.Net.Cache.RequestCachePolicy(System.Net.Cache.RequestCacheLevel.NoCacheNoStore);
             request.Timeout=uri.Host=="api.github.com"?5000:10000;
             request.ReadWriteTimeout=request.Timeout*3;
             request.UserAgent="REVORA-Launcher/1.0";
